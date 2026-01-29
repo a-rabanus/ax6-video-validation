@@ -1,3 +1,10 @@
+recording*/
+output_frames*/
+demo*
+data/
+
+.vscode/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

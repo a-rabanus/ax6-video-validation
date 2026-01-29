@@ -1,0 +1,7 @@
+pandas
+numpy<2.0
+torch==2.2.0
+smplx
+matplotlib
+pyrender
+trimesh
