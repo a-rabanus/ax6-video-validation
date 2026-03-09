@@ -1,16 +1,15 @@
 # ax6-video-validation
 
-Validation pipeline for dance and movement recordings using **video** and **AX6 sensors**.
+Video- and sensor-based validation pipeline for **jump-synchronized AX6 recordings** and **future move recognition**.
 
-This repository is used to:
-- inspect pose extraction from video
-- compare video-based movement with AX6 sensor recordings
-- segment long recordings into clips using clap events
-- estimate steps and BPM
-- extract interpretable motion features
-- generate dashboards for quick validation
+This repository is designed for:
+- extracting pose skeletons from video using MediaPipe
+- synchronizing AX6 sensors to video using **jump events**
+- visually verifying synchronization quality
+- inspecting video and reconstructed skeleton **side by side**
+- preparing aligned data for later **move recognition** experiments
 
-The current focus is **offline validation**, not real-time inference.
+The current focus is **offline validation and alignment**, not real-time inference.
 
 ---
 
@@ -18,26 +17,33 @@ The current focus is **offline validation**, not real-time inference.
 
 ```text
 ax6-video-validation/
-  scripts/
-    prepare_ax6.py
-    run_video_pipeline.py
-    analyzer_pipeline.py
-    segment_by_claps.py
-    run_viz_bpm.py
-    interpret_features.py
-    make_dashboard.py
-    visualize_overlay.py
-    check_skeletons.py
-  configs/
-    ax6_map.example.json
-  data/
-    raw/
-    processed/
+  01_extract_skeleton.py
+  02_multi_jump_sync.py
+  02_sync_sensors.py
+  02_sync_smart.py
+  03_plot_sync.py
+  05_visualize_overlay.py
+  check_skeletons.py
+  test_mp.py
   README.md
   requirements.txt
   .gitignore
   LICENSE
 ```
+
+---
+
+## Main idea
+
+The repository currently follows this logic:
+
+1. **Extract a skeleton from video**
+2. **Use jump events to synchronize AX6 sensor data to the video**
+3. **Verify whether the synchronization is plausible**
+4. **Inspect the original video and reconstructed skeleton visually**
+5. **Use the synchronized outputs later for move recognition**
+
+This makes the repository especially useful as a validation layer before training any ML model.
 
 ---
 
@@ -51,185 +57,178 @@ pip install -r requirements.txt
 
 ---
 
-# 1. Video validation workflow
+# 1. Extract skeleton from video
 
-Use this first if you want to check whether the video recording is usable and whether the extracted skeleton makes sense.
+## Script
+- `01_extract_skeleton.py`
 
-## Step 1: Run the video pipeline
+## Purpose
+This script processes a video with **MediaPipe Pose**, extracts 3D pose landmarks,
+interpolates missing data, smooths the trajectories, and exports a skeleton-based
+reference file such as `ground_truth_3d.csv`.
 
+## Usage
 ```bash
-python scripts/run_video_pipeline.py
+python 01_extract_skeleton.py
 ```
 
-This uses `analyzer_pipeline.py` internally to:
-- process a video with MediaPipe Pose
-- mark synchronization events
-- export joint trajectories
-- export a step report
+## Output
+Typical output:
+- `ground_truth_3d.csv`
 
-Typical outputs:
-- `out/step_report.json`
-- `out/left_ankle.csv`
-- `out/right_ankle.csv`
-- `out/left_wrist.csv`
-- `out/right_wrist.csv`
+Use this as your video-based reference for later synchronization and visual inspection.
 
-## Step 2: Check skeleton quality
+---
 
+# 2. Synchronize AX6 sensors with video using jump events
+
+The synchronization step assumes that the participant performs **clear jump events**
+that are visible in the video and detectable in the sensor data.
+
+## Recommended main script
+- `02_multi_jump_sync.py`
+
+This is the most robust synchronization script in the current repository.
+It detects multiple candidate peaks in both video and IMU signals, estimates an
+initial offset, and refines alignment using a robust regression strategy.
+
+## Usage
 ```bash
-python scripts/check_skeletons.py
+python 02_multi_jump_sync.py
 ```
 
-Use this to confirm:
-- the full body is visible
-- pose extraction worked correctly
-- the skeleton geometry looks plausible
+## Alternative scripts
+- `02_sync_sensors.py`  
+  Manual jump-based synchronization using known video jump times.
+- `02_sync_smart.py`  
+  Window-constrained synchronization using predefined jump timing assumptions.
 
-## Step 3: View video and skeleton side by side
+Use these only if the multi-jump approach does not work well for a specific recording.
 
+---
+
+# 3. Verify synchronization quality
+
+After synchronization, always check whether video motion and sensor motion
+are aligned well enough.
+
+## Recommended script
+- `03_plot_sync.py`
+
+This script compares:
+- motion energy derived from the video skeleton
+- motion energy derived from synchronized IMU signals
+
+## Usage
 ```bash
-python scripts/visualize_overlay.py
+python 03_plot_sync.py
 ```
 
-This opens an interactive view showing:
+
+## Purpose
+Use these verification plot to check:
+- whether the global timing looks plausible
+- whether jump events line up
+- whether the aligned sensor traces match the expected motion structure
+
+
+---
+
+# 4. Inspect video and skeleton side by side
+
+## Script
+- `05_visualize_overlay.py`
+
+## Purpose
+This script opens an interactive visualization that shows:
 - the original video
-- the reconstructed pose skeleton
+- the reconstructed skeleton representation
 
-Use this for:
-- qualitative validation
-- checking whether pose extraction is reasonable
-- visually comparing timing and movement structure
+side by side.
 
-## Recommended recording conditions
+## Usage
+```bash
+python 05_visualize_overlay.py
+```
 
-For reliable video validation:
-- keep the full body inside the frame
-- use a stable camera position
+## Why this matters
+This is the most important qualitative validation step.
+
+Use it to check:
+- whether MediaPipe extracted the body pose correctly
+- whether the motion sequence makes sense visually
+- whether the skeleton timing matches the participant's movement
+- whether the video is good enough to use as a reference for move recognition
+
+---
+
+# 5. Quick skeleton sanity check
+
+## Script
+- `check_skeletons.py`
+
+## Purpose
+A lightweight check that loads the exported skeleton data and renders a static
+frame or skeleton preview.
+
+## Usage
+```bash
+python check_skeletons.py
+```
+
+Use this before doing any full synchronization if you only want to confirm that
+pose extraction worked.
+
+---
+
+## Recommended workflow
+
+For one new recording session, the practical workflow is:
+
+1. Record one participant with:
+   - AX6 sensors
+   - one video camera
+   - visible jump events for synchronization
+
+2. Run:
+   - `01_extract_skeleton.py`
+
+3. Synchronize sensors to video:
+   - preferably `02_multi_jump_sync.py`
+
+4. Verify alignment:
+   - `03_plot_sync.py`
+
+5. Inspect side by side:
+   - `05_visualize_overlay.py`
+
+6. Only after validation:
+   - use the synchronized data for feature extraction or move recognition
+
+---
+
+## Recording recommendations
+
+For reliable validation:
+- keep the **full body visible**
+- use a **stable camera**
 - avoid strong occlusions
-- make start and end clap events clearly visible
+- include **clear jump events**
+- make sure AX6 placement is consistent across participants
 
 ---
 
-# 2. AX6 validation workflow
-
-Use this workflow when you want to analyze AX6 recordings directly.
-
-## Step 1: Prepare AX6 data
-
-Create a mapping file such as:
-
-```json
-{
-  "LA": "data/raw/example_left_ankle.csv",
-  "RA": "data/raw/example_right_ankle.csv",
-  "LW": "data/raw/example_left_wrist.csv",
-  "RW": "data/raw/example_right_wrist.csv"
-}
-```
-
-Save it as `configs/ax6_map.json`.
-
-Then run:
-
-```bash
-python scripts/prepare_ax6.py \
-  --map configs/ax6_map.json \
-  --outdir data/processed/example_clip/out \
-  --auto_claps
-```
-
-Output:
-- `left_ankle.csv`
-- `right_ankle.csv`
-- `left_wrist.csv`
-- `right_wrist.csv`
-- `step_report.json`
-
-## Step 2: Optional — segment a long session
-
-If one recording contains multiple clips:
-
-```bash
-python scripts/segment_by_claps.py \
-  --map configs/ax6_map.json \
-  --outroot data/processed/example_session \
-  --labels calib,clip_a,clip_b
-```
-
-Output:
-- one folder per clip
-- `clips_index.csv`
-
-## Step 3: Estimate BPM and extract features
-
-```bash
-python scripts/run_viz_bpm.py \
-  --steps data/processed/example_clip/out/step_report.json \
-  --left  data/processed/example_clip/out/left_ankle.csv \
-  --right data/processed/example_clip/out/right_ankle.csv \
-  --left_wrist  data/processed/example_clip/out/left_wrist.csv \
-  --right_wrist data/processed/example_clip/out/right_wrist.csv \
-  --outdir data/processed/example_clip/out_viz \
-  --win 3.0 --hop 1.0
-```
-
-Output:
-- `plot_ankle.png`
-- `bpm_estimate.csv`
-- `summary.txt`
-- `features_windows.csv`
-
-## Step 4: Interpret features
-
-```bash
-python scripts/interpret_features.py \
-  --infile data/processed/example_clip/out_viz/features_windows.csv \
-  --outdir data/processed/example_clip/out_viz
-```
-
-## Step 5: Build a dashboard
-
-```bash
-python scripts/make_dashboard.py \
-  --features data/processed/example_clip/out_viz/features_windows.csv \
-  --steps   data/processed/example_clip/out/step_report.json \
-  --bpm_csv data/processed/example_clip/out_viz/bpm_estimate.csv \
-  --summary data/processed/example_clip/out_viz/summary.txt \
-  --outdir  data/processed/example_clip/dashboard \
-  --tag example_clip
-```
-
----
-
-## Current outputs
-
-The current validation pipeline focuses on:
-- step BPM
-- inferred beat BPM
-- regularity
-- off-beat index
-- vertical / lateral energy ratio
-- wrist jerk
-- visual plausibility of skeleton motion
-
-These outputs are intended for validation and later machine learning input.
-
----
-
-## What is implemented
+## Current scope
 
 Implemented:
-- robust AX6 CSV loading
-- support for headerless AX6 CSV files
-- clap-based segmentation
-- step and BPM estimation
-- feature extraction
-- dashboard generation
-- MediaPipe-based video pipeline
+- MediaPipe-based skeleton extraction
+- jump-based sensor/video synchronization
+- synchronization verification plots
 - side-by-side video/skeleton inspection
 
-Not yet fully implemented:
-- final classifier training
+Planned / future:
+- move segmentation
+- move labels
+- model training for move recognition
 - cross-subject evaluation
-- real-time streaming
-- full training pipeline
+- real-time inference
