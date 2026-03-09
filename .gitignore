@@ -4,6 +4,8 @@ demo*
 data/
 
 .vscode/
+tqm
+protobuf<4.0.0
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

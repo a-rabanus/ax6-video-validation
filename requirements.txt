@@ -5,3 +5,6 @@ smplx
 matplotlib
 pyrender
 trimesh
+
+tqm
+protobuf<4.0.0
