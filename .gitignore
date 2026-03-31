@@ -2,6 +2,7 @@ recording*/
 output_frames*/
 demo*
 data/
+model_export/
 
 .vscode/
 tqm
