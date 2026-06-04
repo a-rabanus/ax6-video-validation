@@ -1,7 +1,3 @@
-# ax6-video-validation
-
-Video- and sensor-based validation pipeline for **jump-synchronized AX6 recordings** and **future move recognition**.
-
 This repository is designed for:
 - extracting pose skeletons from video using MediaPipe
 - synchronizing AX6 sensors to video using **jump events**
@@ -9,226 +5,56 @@ This repository is designed for:
 - inspecting video and reconstructed skeleton **side by side**
 - preparing aligned data for later **move recognition** experiments
 
-The current focus is **offline validation and alignment**, not real-time inference.
+This repository is an automated data processing pipeline designed to synchronize 3D human pose data extracted from standard video with raw IMU data from AX6 wearable sensors. It relies on signal processing techniques (specifically, cross-correlation of motion envelopes) to align the two different data modalities in time.
 
----
+### 1. Setup and Expected Structure
 
-## Repository structure
+To set up the project, you will need to create a Python virtual environment and install the dependencies from `requirements.txt`.
+
+```bash
+pip install -r requirements.txt
+
+```
+
+Based on how the scripts traverse directories, the pipeline expects a very specific data structure to function. You will need to place your raw data like this:
 
 ```text
-ax6-video-validation/
-  01_extract_skeleton.py
-  02_multi_jump_sync.py
-  02_sync_sensors.py
-  02_sync_smart.py
-  03_plot_sync.py
-  05_visualize_overlay.py
-  check_skeletons.py
-  test_mp.py
-  README.md
-  requirements.txt
-  .gitignore
-  LICENSE
+data/
+└── raw/
+    └── subject_1/
+        ├── video.mp4                 # Can be .mp4, .mov, or .MOV
+        ├── subject_1_LW.csv          # Left Wrist AX6 data
+        ├── subject_1_RW.csv          # Right Wrist AX6 data
+        ├── subject_1_LA.csv          # Left Ankle AX6 data
+        └── subject_1_RA.csv          # Right Ankle AX6 data
+
 ```
 
----
+### 2. The Processing Pipeline (Stage by Stage)
 
-## Main idea
+The workflow consists of sequential scripts that process the raw data and output aligned files into a `data/processed/<subject_name>/` directory.
 
-The repository currently follows this logic:
+#### **Stage 1: Skeleton Extraction (`01_extract_skeleton.py`)**
 
-1. **Extract a skeleton from video**
-2. **Use jump events to synchronize AX6 sensor data to the video**
-3. **Verify whether the synchronization is plausible**
-4. **Inspect the original video and reconstructed skeleton visually**
-5. **Use the synchronized outputs later for move recognition**
+* **What it needs:** A raw video file in the `data/raw/<subject>/` folder.
+* **What it does:** It uses a multiprocessing pool to read the video frame-by-frame and passes it through Google's MediaPipe Pose model. It extracts 33 3D joint landmarks (`x, y, z` and `visibility`) for every frame.
+* **Data Science mechanics:** It handles missing frames using linear interpolation (up to 30 frames) and smooths the 3D trajectories using a Butterworth low-pass filter (6.0 Hz cutoff) to remove high-frequency jitter.
+* **Output:** A `ground_truth_3d.csv` file containing the smoothed skeleton time-series data.
 
-This makes the repository especially useful as a validation layer before training any ML model.
+#### **Stage 2: Sensor Synchronization (`02_multi_jump_sync.py`)**
 
----
+* **What it needs:** The `ground_truth_3d.csv` from Stage 1 and the raw AX6 sensor CSVs.
+* **What it does:** This is the core alignment engine. It synchronizes the IMU data with the video data by looking for matching spikes in motion (like jumps).
+* **Data Science mechanics:** 1. It calculates a "motion envelope" for the video by deriving velocity from the 3D joint positions.
+2. It calculates a matching motion envelope for the IMU data using the dynamic magnitude of the acceleration.
+3. Both signals are resampled to a common 500Hz frequency and low-pass filtered.
+4. It uses 1D cross-correlation (`scipy.signal.correlate`) to find the optimal time lag (offset) between the video and the IMU signals.
+* **Output:** Time-shifted IMU data saved as `<sensor>_aligned.csv` and a `sync_verification_plot.png` so you can visually check the cross-correlation confidence.
 
-## Installation
+#### **Stage 3: Validation & Quality Assurance**
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
+The remaining scripts are built to help you debug and verify the quality of the automated extraction and alignment.
 
----
-
-# 1. Extract skeleton from video
-
-## Script
-- `01_extract_skeleton.py`
-
-## Purpose
-This script processes a video with **MediaPipe Pose**, extracts 3D pose landmarks,
-interpolates missing data, smooths the trajectories, and exports a skeleton-based
-reference file such as `ground_truth_3d.csv`.
-
-## Usage
-```bash
-python 01_extract_skeleton.py
-```
-
-## Output
-Typical output:
-- `ground_truth_3d.csv`
-
-Use this as your video-based reference for later synchronization and visual inspection.
-
----
-
-# 2. Synchronize AX6 sensors with video using jump events
-
-The synchronization step assumes that the participant performs **clear jump events**
-that are visible in the video and detectable in the sensor data.
-
-## Recommended main script
-- `02_multi_jump_sync.py`
-
-This is the most robust synchronization script in the current repository.
-It detects multiple candidate peaks in both video and IMU signals, estimates an
-initial offset, and refines alignment using a robust regression strategy.
-
-## Usage
-```bash
-python 02_multi_jump_sync.py
-```
-
-## Alternative scripts
-- `02_sync_sensors.py`  
-  Manual jump-based synchronization using known video jump times.
-- `02_sync_smart.py`  
-  Window-constrained synchronization using predefined jump timing assumptions.
-
-Use these only if the multi-jump approach does not work well for a specific recording.
-
----
-
-# 3. Verify synchronization quality
-
-After synchronization, always check whether video motion and sensor motion
-are aligned well enough.
-
-## Recommended script
-- `03_plot_sync.py`
-
-This script compares:
-- motion energy derived from the video skeleton
-- motion energy derived from synchronized IMU signals
-
-## Usage
-```bash
-python 03_plot_sync.py
-```
-
-
-## Purpose
-Use these verification plot to check:
-- whether the global timing looks plausible
-- whether jump events line up
-- whether the aligned sensor traces match the expected motion structure
-
-
----
-
-# 4. Inspect video and skeleton side by side
-
-## Script
-- `05_visualize_overlay.py`
-
-## Purpose
-This script opens an interactive visualization that shows:
-- the original video
-- the reconstructed skeleton representation
-
-side by side.
-
-## Usage
-```bash
-python 05_visualize_overlay.py
-```
-
-## Why this matters
-This is the most important qualitative validation step.
-
-Use it to check:
-- whether MediaPipe extracted the body pose correctly
-- whether the motion sequence makes sense visually
-- whether the skeleton timing matches the participant's movement
-- whether the video is good enough to use as a reference for move recognition
-
----
-
-# 5. Quick skeleton sanity check
-
-## Script
-- `check_skeletons.py`
-
-## Purpose
-A lightweight check that loads the exported skeleton data and renders a static
-frame or skeleton preview.
-
-## Usage
-```bash
-python check_skeletons.py
-```
-
-Use this before doing any full synchronization if you only want to confirm that
-pose extraction worked.
-
----
-
-## Recommended workflow
-
-For one new recording session, the practical workflow is:
-
-1. Record one participant with:
-   - AX6 sensors
-   - one video camera
-   - visible jump events for synchronization
-
-2. Run:
-   - `01_extract_skeleton.py`
-
-3. Synchronize sensors to video:
-   - preferably `02_multi_jump_sync.py`
-
-4. Verify alignment:
-   - `03_plot_sync.py`
-
-5. Inspect side by side:
-   - `05_visualize_overlay.py`
-
-6. Only after validation:
-   - use the synchronized data for feature extraction or move recognition
-
----
-
-## Recording recommendations
-
-For reliable validation:
-- keep the **full body visible**
-- use a **stable camera**
-- avoid strong occlusions
-- include **clear jump events**
-- make sure AX6 placement is consistent across participants
-
----
-
-## Current scope
-
-Implemented:
-- MediaPipe-based skeleton extraction
-- jump-based sensor/video synchronization
-- synchronization verification plots
-- side-by-side video/skeleton inspection
-
-Planned / future:
-- move segmentation
-- move labels
-- model training for move recognition
-- cross-subject evaluation
-- real-time inference
+* **`debug_check.py`**: A quick diagnostic tool that prints out the start/end times, total duration, and row counts of the extracted video and aligned IMU CSVs to ensure data isn't missing or truncated.
+* **`check_skeletons.py`**: Reads the `ground_truth` CSV and plots a static 2D scatter plot of the skeleton for a single frame. It connects the 33 joints with lines so you can quickly verify that the skeleton extraction didn't output a mangled mess.
+* **`05_visualize_overlay.py`**: An interactive OpenCV visualization tool. It plays the original video side-by-side with a 2D rendering of the extracted skeleton. It includes scrubbing controls (skip forward/backward) so you can visually QA the exact timing of the movements.
