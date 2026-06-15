@@ -153,7 +153,13 @@ def main():
             
             proc_dir = Path("./data/processed") / subj.name
             proc_dir.mkdir(parents=True, exist_ok=True)
-            tasks.append((vids[0], proc_dir))
+            
+            # Predict the output filename based on the logic in process_subject_video
+            out_path = proc_dir / f"{vids[0].stem}_gt_3d.csv"
+            
+            # Check if file exists before queueing task
+            if not out_path.exists():
+                tasks.append((vids[0], proc_dir))
 
     with concurrent.futures.ProcessPoolExecutor(max_workers=2) as executor:
         executor.map(process_wrapper, tasks)

@@ -61,6 +61,8 @@ def load_and_extract_imu_envelope(csv_path):
     
     raw_time = df.iloc[:, 0]
     acc = df.iloc[:, 1:4].values.astype(float)
+    gyro = df.iloc[:, 4:7].values.astype(float)
+    
     
     t_series = pd.to_datetime(raw_time, errors='coerce')
     valid_times = t_series.dropna()
@@ -76,6 +78,7 @@ def load_and_extract_imu_envelope(csv_path):
         
     t = t[valid_mask]
     acc = acc[valid_mask]
+    gyro = gyro[valid_mask]
     
     mag = np.linalg.norm(acc, axis=1)
     if 0.5 < np.median(mag) < 1.5: 
@@ -88,7 +91,7 @@ def load_and_extract_imu_envelope(csv_path):
     y_env = apply_lpf(mag_dynamic, fps)
     
     t_uniform, y_uniform, t_start = resample_signal(t, y_env)
-    return t_uniform, y_uniform, t_start, acc, t
+    return t_uniform, y_uniform, t_start, acc, gyro, t
 
 def compute_rigid_offset(y_vid, y_imu):
     y_vid_norm = (y_vid - np.mean(y_vid)) / (np.std(y_vid) + 1e-8)
@@ -127,7 +130,7 @@ def process_and_plot_subject(subj_folder, raw_root):
             print(f"  [{loc}] Missing source CSV.")
             continue
             
-        t_imu_uni, y_imu_uni, t_imu_start, acc_raw, t_imu_raw = load_and_extract_imu_envelope(files[0])
+        t_imu_uni, y_imu_uni, t_imu_start, acc_raw, gyro_raw, t_imu_raw = load_and_extract_imu_envelope(files[0])
         if t_imu_uni is None:
             print(f"  [{loc}] Parse failure.")
             continue
@@ -142,10 +145,11 @@ def process_and_plot_subject(subj_folder, raw_root):
         
         print(f"  [{loc}] Shift: {global_offset:+.3f}s | Confidence: {confidence:.3f}")
         
-        df_out = pd.DataFrame(acc_raw, columns=["x", "y", "z"])
+        data_combined = np.hstack((acc_raw, gyro_raw))
+        df_out = pd.DataFrame(data_combined, columns=["acc_x", "acc_y", "acc_z", "gyr_x", "gyr_y", "gyr_z"])
         df_out["t"] = t_aligned
         out_filename = subj_folder / f"{name}_aligned.csv"
-        df_out[["t", "x", "y", "z"]].to_csv(out_filename, index=False)
+        df_out[["t", "acc_x", "acc_y", "acc_z", "gyr_x", "gyr_y", "gyr_z"]].to_csv(out_filename, index=False)
         
         sync_metrics[loc] = {"offset_seconds": global_offset, "correlation_confidence": confidence}
         plot_data[loc] = {"t": t_aligned, "mag": np.linalg.norm(acc_raw, axis=1)}
